@@ -22,9 +22,9 @@ option(ASCEND_SUPPORTS_REGISTER_PIN "enable Ascend register pin optimization (re
 option(DOWNLOAD_DEPENDENCE "download dependence by cmake." ON)
 set(RUNTIME_ENVIRONMENT "simu" CACHE STRING "runtime: simu, ascend, ascend-a3, ascend-a5, musa or cuda.")
 set(UCM_CXX11_ABI "" CACHE STRING "glibc++ ABI for MindIE builds: 0 or 1")
-set(UCM_MAJOR_VERSION "" CACHE STRING "UCM major version to build. Empty = legacy flow, 2 = only build ucm/v2.")
-if(NOT UCM_MAJOR_VERSION STREQUAL "" AND NOT UCM_MAJOR_VERSION STREQUAL "2")
-    message(FATAL_ERROR "UCM_MAJOR_VERSION must be empty or 2, got: '${UCM_MAJOR_VERSION}'")
+set(UCM_MAJOR_VERSION "" CACHE STRING "UCM major version to build. Empty = legacy flow.")
+if(NOT UCM_MAJOR_VERSION STREQUAL "" AND NOT UCM_MAJOR_VERSION STREQUAL "2" AND NOT UCM_MAJOR_VERSION STREQUAL "3")
+    message(FATAL_ERROR "UCM_MAJOR_VERSION must be empty, 2 or 3, got: '${UCM_MAJOR_VERSION}'")
 endif()
 
 if(BUILD_WITH_ASAN)
