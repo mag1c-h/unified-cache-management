@@ -53,12 +53,8 @@ public:
 
     Expected<JobPlan> PrepareLoad(std::vector<BlockId> keys) { return Status::Unsupported(); }
     Expected<JobPlan> PrepareDump(std::vector<BlockId> keys) { return Status::Unsupported(); }
-    Expected<JobPlan> PreparePrefetch(std::vector<BlockId> keys) { return Status::Unsupported(); }
-    Expected<JobPlan> PrepareOffload(std::vector<BlockId> keys) { return Status::Unsupported(); }
     void FinishLoad(const std::vector<BlockId>& keys, bool success) {}
     void FinishDump(const std::vector<BlockId>& keys, bool success) {}
-    void FinishPrefetch(const std::vector<BlockId>& keys, bool success) {}
-    void FinishOffload(const std::vector<BlockId>& keys, bool success) {}
 
     Status Load(std::size_t jobId, JobPlan plan, Movement movement)
     {
@@ -68,8 +64,6 @@ public:
     {
         return Status::Unsupported();
     }
-    Status Prefetch(std::size_t jobId, JobPlan plan) { return Status::Unsupported(); }
-    Status Offload(std::size_t jobId, JobPlan plan) { return Status::Unsupported(); }
     std::vector<std::pair<std::size_t, bool>> GetFinished() { return {}; }
     Status Wait(std::size_t jobId) { return Status::Unsupported(); }
 };

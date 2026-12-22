@@ -149,14 +149,20 @@ public:
      * @param keys Block array to prefetch.
      * @return The job plan; declined keys are absent from it.
      */
-    virtual Expected<JobPlan> PreparePrefetch(std::vector<BlockId> keys) = 0;
+    virtual Expected<JobPlan> PreparePrefetch(std::vector<BlockId> keys)
+    {
+        return JobPlan{{}, {}};  // default: no prefetch
+    }
 
     /**
      * @brief Prepares an offload job over the given keys.
      * @param keys Block array to offload.
      * @return The job plan; declined keys are absent from it.
      */
-    virtual Expected<JobPlan> PrepareOffload(std::vector<BlockId> keys) = 0;
+    virtual Expected<JobPlan> PrepareOffload(std::vector<BlockId> keys)
+    {
+        return JobPlan{{}, {}};  // default: no offload
+    }
 
     /**
      * @brief Concludes the paired PrepareLoad.
@@ -177,14 +183,14 @@ public:
      * @param keys The keys of the paired plan.
      * @param success Whether the prefetch job succeeded.
      */
-    virtual void FinishPrefetch(const std::vector<BlockId>& keys, bool success) = 0;
+    virtual void FinishPrefetch(const std::vector<BlockId>& keys, bool success) {}
 
     /**
      * @brief Concludes the paired PrepareOffload.
      * @param keys The keys of the paired plan.
      * @param success Whether the offload job succeeded.
      */
-    virtual void FinishOffload(const std::vector<BlockId>& keys, bool success) = 0;
+    virtual void FinishOffload(const std::vector<BlockId>& keys, bool success) {}
 
     // ------------------------------------------------------------------
     // data plane
@@ -218,7 +224,7 @@ public:
      * @param plan The plan from the paired PreparePrefetch.
      * @return Whether the job was accepted.
      */
-    virtual Status Prefetch(std::size_t jobId, JobPlan plan) = 0;
+    virtual Status Prefetch(std::size_t jobId, JobPlan plan) { return Status::Unsupported(); }
 
     /**
      * @brief Submits an asynchronous offload job.
@@ -226,7 +232,7 @@ public:
      * @param plan The plan from the paired PrepareOffload.
      * @return Whether the job was accepted.
      */
-    virtual Status Offload(std::size_t jobId, JobPlan plan) = 0;
+    virtual Status Offload(std::size_t jobId, JobPlan plan) { return Status::Unsupported(); }
 
     /**
      * @brief Fetches the jobs completed since the last call.
