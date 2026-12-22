@@ -23,49 +23,107 @@
  * */
 #pragma once
 
-#include <vector>
-#include "status/status.h"
+#include <memory>
+#include "posix_config.h"
+#include "posix_finalizer.h"
+#include "posix_fs.h"
+#include "posix_prober.h"
+#include "posix_reactor.h"
+#include "posix_toucher.h"
 #include "store.h"
 
 namespace UC::Store {
 
+/**
+ * @brief KV cache block store over one shared POSIX storage (NFS or the
+ *        like): every instance of the domain addresses the same files, so
+ *        the two planes cooperate through the storage itself and share no
+ *        process-local state.
+ *
+ * The roles split the planes: a scheduler-role instance serves the
+ * metadata plane -- Lookup, Touch and FinishDump, whose visibility
+ * moves land asynchronously, not at the call's return -- and a
+ * worker-role instance serves the data plane, Load and Dump, with the
+ * payloads of every job read and written in place as host memory that
+ * must remain valid until the job's completion is reported. The methods
+ * of the plane an instance does not serve yield Unsupported when their
+ * return carries a status -- the prepare gates excepted, open in both
+ * roles on purpose -- and stay inert otherwise: a wrong-role presence
+ * query answers miss, as Touch always has.
+ *
+ * Plans: the store is its own bottom -- nothing sits below it -- so the
+ * prefetch and offload preparations inherit the base's defaults and
+ * decline everything, and their job methods answer Unsupported. A load
+ * plan accepts every key: the read's own open is the existence check.
+ * A dump plan folds an in-batch duplicate out of the keys. Every plan
+ * leaves the grants empty: the layout is derived from the key alone,
+ * stateless, so the key is its own address.
+ *
+ * Visibility: a block is visible to Lookup exactly when its stable file
+ * exists. A dump writes the block's active form and FinishDump concludes
+ * it: on success the content is renamed into its stable name, on failure
+ * both forms are erased, so failed content never surfaces. A Lookup
+ * racing a pending conclusion misses blocks that are physically there --
+ * a wasteful refetch at worst, never wrong data.
+ *
+ * @note Every read of a block keeps its own file descriptor: deleting the
+ *       files underneath does not disturb an already started read.
+ * @note Threading contract: the Store base's -- Setup and destruction
+ *       externally serialized; the plane methods safe from any number of
+ *       threads, the data-plane calls serialized among themselves.
+ */
 class PosixStore : public Store {
 public:
-    PosixStore() = default;
-    ~PosixStore() override = default;
+    /**
+     * @brief Parses the configuration and assembles the machines the
+     *        instance's role serves.
+     *
+     * @param config The store configuration.
+     * @return Status of the assembly.
+     * @note A configured capacity is not enforced yet -- capacity
+     *       governance is not implemented -- and only draws a warning.
+     * @note A failed Setup leaves the instance as it was and may be
+     *       retried; a successful Setup is never repeated.
+     */
+    Status Setup(const Dict& config) override;
 
-    Status Setup(const Dict& config) { return Status::Unsupported(); }
+    std::pair<std::vector<std::uint8_t>, bool> Lookup(
+        const std::vector<BlockId>& blockIds) override;
 
-    std::pair<std::vector<std::uint8_t>, bool> Lookup(const std::vector<BlockId>& blockIds)
-    {
-        std::vector<std::uint8_t> hits(blockIds.size(), 0);
-        return {std::move(hits), false};
-    }
-    std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& blockIds)
-    {
-        return {-1, false};
-    }
-    std::pair<std::int64_t, bool> LookupOnReverse(const std::vector<BlockId>& blockIds)
-    {
-        return {-1, false};
-    }
-    void Touch(const std::vector<BlockId>& blockIds) {}
+    std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& blockIds) override;
 
-    Expected<JobPlan> PrepareLoad(std::vector<BlockId> keys) { return Status::Unsupported(); }
-    Expected<JobPlan> PrepareDump(std::vector<BlockId> keys) { return Status::Unsupported(); }
-    void FinishLoad(const std::vector<BlockId>& keys, bool success) {}
-    void FinishDump(const std::vector<BlockId>& keys, bool success) {}
+    std::pair<std::int64_t, bool> LookupOnReverse(const std::vector<BlockId>& blockIds) override;
 
-    Status Load(std::size_t jobId, JobPlan plan, Movement movement)
-    {
-        return Status::Unsupported();
-    }
-    Status Dump(std::size_t jobId, JobPlan plan, Movement movement)
-    {
-        return Status::Unsupported();
-    }
-    std::vector<std::pair<std::size_t, bool>> GetFinished() { return {}; }
-    Status Wait(std::size_t jobId) { return Status::Unsupported(); }
+    void Touch(const std::vector<BlockId>& blockIds) override;
+
+    Expected<JobPlan> PrepareLoad(std::vector<BlockId> keys) override;
+
+    Expected<JobPlan> PrepareDump(std::vector<BlockId> keys) override;
+
+    void FinishLoad(const std::vector<BlockId>& keys, bool success) override;
+
+    void FinishDump(const std::vector<BlockId>& keys, bool success) override;
+
+    Status Load(std::size_t jobId, JobPlan plan, Movement movement) override;
+
+    Status Dump(std::size_t jobId, JobPlan plan, Movement movement) override;
+
+    std::vector<std::pair<std::size_t, bool>> GetFinished() override;
+
+    Status Wait(std::size_t jobId) override;
+
+private:
+    Status MakeProber();
+    Status MakeToucher();
+    Status MakeFinalizer();
+    Status MakeReactor();
+
+    PosixConfig cfg_;
+    std::unique_ptr<PosixFs> fs_;  // declared before the machines: outlives them
+    std::unique_ptr<PosixProber> prober_;
+    std::unique_ptr<PosixToucher> toucher_;
+    std::unique_ptr<PosixFinalizer> finalizer_;
+    std::unique_ptr<PosixReactor> reactor_;
 };
 
 }  // namespace UC::Store
