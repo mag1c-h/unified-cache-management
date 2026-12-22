@@ -41,8 +41,10 @@ struct BlockId {
     {
         return Equal(reinterpret_cast<const std::byte*>(raw));
     }
+    bool operator==(const std::byte* raw) const noexcept { return Equal(raw); }
     bool operator!=(const BlockId& other) const noexcept { return !(*this == other); }
     bool operator!=(const uint8_t (&raw)[16]) const noexcept { return !(*this == raw); }
+    bool operator!=(const std::byte* raw) const noexcept { return !(*this == raw); }
     std::string ToString() const
     {
         static constexpr char kHexDigits[] = "0123456789abcdef";

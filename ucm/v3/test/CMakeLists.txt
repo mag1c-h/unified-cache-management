@@ -14,6 +14,7 @@ target_link_libraries(ucm_v3_test
     ucm_transfer_memory
     ucm_store_cache_core
     ucm_store_posix_core
+    ucm_proxy_core
     GTest::gtest_main
 )
 include(GoogleTest)
