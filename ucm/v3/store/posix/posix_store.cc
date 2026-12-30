@@ -94,9 +94,9 @@ Status PosixStore::Setup(const Dict& config)
     return Status::Ok();
 }
 
-std::pair<std::vector<std::uint8_t>, bool> PosixStore::Lookup(const std::vector<BlockId>& blockIds)
+std::vector<std::uint8_t> PosixStore::Lookup(const std::vector<BlockId>& blockIds)
 {
-    return {prober_->ProbeAll(blockIds), false};
+    return prober_->ProbeAll(blockIds);
 }
 
 std::pair<std::int64_t, bool> PosixStore::LookupOnPrefix(const std::vector<BlockId>& blockIds)

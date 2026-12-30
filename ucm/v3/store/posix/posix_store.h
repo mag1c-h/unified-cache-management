@@ -38,7 +38,7 @@ class PosixStore : public Store {
 public:
     Status Setup(const Dict& config) override;
 
-    std::pair<std::vector<std::uint8_t>, bool> Lookup(const std::vector<BlockId>& keys) override;
+    std::vector<std::uint8_t> Lookup(const std::vector<BlockId>& keys) override;
     std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& keys) override;
     void Touch(const std::vector<BlockId>& keys) override;
 

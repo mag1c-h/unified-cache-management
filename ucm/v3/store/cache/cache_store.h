@@ -35,10 +35,9 @@ public:
 
     Status Setup(const Dict& config) override { return Status::Unsupported(); }
 
-    std::pair<std::vector<std::uint8_t>, bool> Lookup(const std::vector<BlockId>& keys) override
+    std::vector<std::uint8_t> Lookup(const std::vector<BlockId>& keys) override
     {
-        std::vector<std::uint8_t> hits(keys.size(), 0);
-        return {std::move(hits), false};
+        return std::vector<std::uint8_t>(keys.size(), 0);
     }
     std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& keys) override
     {

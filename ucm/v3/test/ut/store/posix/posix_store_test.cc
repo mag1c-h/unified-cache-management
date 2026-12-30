@@ -126,7 +126,7 @@ bool LookupSettlesTo(PosixStore& store, const BlockId& key, std::uint8_t verdict
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     for (;;) {
         auto hit = store.Lookup({key});
-        if (hit.first == std::vector<std::uint8_t>{verdict}) { return true; }
+        if (hit == std::vector<std::uint8_t>{verdict}) { return true; }
         if (std::chrono::steady_clock::now() > deadline) { return false; }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -196,8 +196,7 @@ TEST_F(PosixStoreTest, RoundTripThroughBothInstances)
     ASSERT_EQ(DumpBlock(key, payload.data()), Status::Ok());
 
     auto hit = scheduler_.Lookup({key});
-    EXPECT_EQ(hit.first, std::vector<std::uint8_t>{1});
-    EXPECT_FALSE(hit.second);
+    EXPECT_EQ(hit, std::vector<std::uint8_t>{1});
 
     std::vector<std::byte> back(kBlock, std::byte{0});
     ASSERT_EQ(LoadBlock(key, back.data()), Status::Ok());
@@ -220,14 +219,14 @@ TEST_F(PosixStoreTest, LookupSeesOnlyTheStableForm)
 
     // Written but not concluded: the content stays invisible.
     auto before = scheduler_.Lookup({key});
-    EXPECT_EQ(before.first, std::vector<std::uint8_t>{0});
+    EXPECT_EQ(before, std::vector<std::uint8_t>{0});
 
     scheduler_.PostDump({key}, true);
     // The conclusion drains in the background; the visibility arrives with
     // it, not with the call.
     ASSERT_TRUE(LookupSettlesTo(scheduler_, key, 1));
     auto after = scheduler_.Lookup({key});
-    EXPECT_EQ(after.first, std::vector<std::uint8_t>{1});
+    EXPECT_EQ(after, std::vector<std::uint8_t>{1});
 }
 
 TEST_F(PosixStoreTest, PrefixLookupStopsAtTheFirstMiss)
@@ -245,8 +244,7 @@ TEST_F(PosixStoreTest, PrefixLookupStopsAtTheFirstMiss)
 TEST_F(PosixStoreTest, EmptyLookupInput)
 {
     auto empty = scheduler_.Lookup({});
-    EXPECT_TRUE(empty.first.empty());
-    EXPECT_FALSE(empty.second);
+    EXPECT_TRUE(empty.empty());
     auto prefix = scheduler_.LookupOnPrefix({});
     EXPECT_EQ(prefix.first, -1);
 }
@@ -263,8 +261,7 @@ TEST_F(PosixStoreTest, LookupMixedHitsAndMissesInParallel)
         expected[index * 2] = 1;  // every even index hits, every odd one misses
     }
     auto hits = scheduler_.Lookup(keys);
-    EXPECT_EQ(hits.first, expected);
-    EXPECT_FALSE(hits.second);
+    EXPECT_EQ(hits, expected);
 }
 
 TEST_F(PosixStoreTest, PrefixRunUnderTheParallelWalk)
@@ -345,7 +342,7 @@ TEST_F(PosixStoreTest, SerialProbeWidthStaysCorrect)
     std::vector<std::byte> payload(kBlock);
     ASSERT_EQ(DumpBlock(hit, payload.data()), Status::Ok());
     auto hits = store.Lookup({hit, miss});
-    EXPECT_EQ(hits.first, (std::vector<std::uint8_t>{1, 0}));
+    EXPECT_EQ(hits, (std::vector<std::uint8_t>{1, 0}));
 }
 
 TEST_F(PosixStoreTest, IsolatedProbeAndRefreshWidths)
@@ -367,7 +364,7 @@ TEST_F(PosixStoreTest, IsolatedProbeAndRefreshWidths)
         expected[index] = 1;  // every even index hits, every odd one misses
     }
     auto hits = store.Lookup(keys);
-    EXPECT_EQ(hits.first, expected);
+    EXPECT_EQ(hits, expected);
 
     // The second knob wires into the toucher's own workforce: through the
     // store's Touch, every pinned mtime moves.
@@ -395,14 +392,14 @@ TEST_F(PosixStoreTest, RepeatedAndConcurrentLookups)
     }
     for (int round = 0; round < 50; ++round) {
         auto hits = scheduler_.Lookup(keys);
-        ASSERT_EQ(hits.first, expected);
+        ASSERT_EQ(hits, expected);
     }
     std::vector<std::uint8_t> probeHits;
-    std::thread probe([&] { probeHits = scheduler_.Lookup(keys).first; });
+    std::thread probe([&] { probeHits = scheduler_.Lookup(keys); });
     auto direct = scheduler_.Lookup(keys);
     probe.join();
     ASSERT_EQ(probeHits, expected);
-    ASSERT_EQ(direct.first, expected);
+    ASSERT_EQ(direct, expected);
 }
 
 TEST_F(PosixStoreTest, PreLoadAcceptsAnything)
@@ -464,7 +461,7 @@ TEST_F(PosixStoreTest, FailedDumpHidesBothStates)
     // transition is what the wait proves.
     ASSERT_TRUE(LookupSettlesTo(scheduler_, stabilized, 0));
     auto wiped = scheduler_.Lookup({stabilized});
-    EXPECT_EQ(wiped.first, std::vector<std::uint8_t>{0});
+    EXPECT_EQ(wiped, std::vector<std::uint8_t>{0});
 
     // An active-only block failed: the residue goes too.
     {
@@ -478,7 +475,7 @@ TEST_F(PosixStoreTest, FailedDumpHidesBothStates)
     scheduler_.PostDump({activeOnly}, false);
     ASSERT_TRUE(LookupSettlesTo(scheduler_, activeOnly, 0));
     auto residue = scheduler_.Lookup({activeOnly});
-    EXPECT_EQ(residue.first, std::vector<std::uint8_t>{0});
+    EXPECT_EQ(residue, std::vector<std::uint8_t>{0});
 
     // A failed load of the wiped block stays a miss, and the data plane
     // settles it NotFound.
@@ -499,7 +496,7 @@ TEST_F(PosixStoreTest, StabilizeIsIdempotent)
     ASSERT_TRUE(LookupSettlesTo(scheduler_, key, 1));
 
     auto hit = scheduler_.Lookup({key});
-    EXPECT_EQ(hit.first, std::vector<std::uint8_t>{1});
+    EXPECT_EQ(hit, std::vector<std::uint8_t>{1});
     std::vector<std::byte> back(kBlock, std::byte{0});
     ASSERT_EQ(LoadBlock(key, back.data()), Status::Ok());
     EXPECT_EQ(back, payload);
@@ -634,7 +631,7 @@ TEST_F(PosixStoreTest, TouchKeepsVisibility)
     ASSERT_EQ(DumpBlock(key, payload.data()), Status::Ok());
     scheduler_.Touch({key});
     auto hit = scheduler_.Lookup({key});
-    EXPECT_EQ(hit.first, std::vector<std::uint8_t>{1});
+    EXPECT_EQ(hit, std::vector<std::uint8_t>{1});
 }
 
 TEST_F(PosixStoreTest, TouchRefreshesMtimeAsynchronously)

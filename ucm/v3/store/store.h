@@ -72,11 +72,9 @@ public:
     /**
      * @brief Checks if the store contains the specified keys.
      * @param keys The keys to check for existence in the store.
-     * @return A pair:
-     *       - A vector of uint8_t(1/0) values indicating the existence of each key.
-     *       - A boolean indicating whether the blocks need to be prefetched.
+     * @return A vector of uint8_t(1/0) values indicating the existence of each key.
      */
-    virtual std::pair<std::vector<std::uint8_t>, bool> Lookup(const std::vector<BlockId>& keys) = 0;
+    virtual std::vector<std::uint8_t> Lookup(const std::vector<BlockId>& keys) = 0;
 
     /**
      * @brief Checks block hits in order.
