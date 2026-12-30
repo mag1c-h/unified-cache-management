@@ -23,49 +23,50 @@
  * */
 #pragma once
 
+#include <memory>
+#include "posix_config.h"
+#include "posix_finalizer.h"
+#include "posix_fs.h"
+#include "posix_prober.h"
+#include "posix_reactor.h"
+#include "posix_toucher.h"
 #include "store.h"
 
 namespace UC::Store {
 
 class PosixStore : public Store {
 public:
-    PosixStore() = default;
-    ~PosixStore() override = default;
+    Status Setup(const Dict& config) override;
 
-    Status Setup(const Dict& config) override { return Status::Unsupported(); }
+    std::pair<std::vector<std::uint8_t>, bool> Lookup(const std::vector<BlockId>& keys) override;
+    std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& keys) override;
+    std::pair<std::int64_t, bool> LookupOnReverse(const std::vector<BlockId>& keys) override;
+    void Touch(const std::vector<BlockId>& keys) override;
 
-    std::pair<std::vector<std::uint8_t>, bool> Lookup(const std::vector<BlockId>& keys) override
-    {
-        std::vector<std::uint8_t> hits(keys.size(), 0);
-        return {std::move(hits), false};
-    }
-    std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& keys) override
-    {
-        return {-1, false};
-    }
-    std::pair<std::int64_t, bool> LookupOnReverse(const std::vector<BlockId>& keys) override
-    {
-        return {-1, false};
-    }
-    void Touch(const std::vector<BlockId>& keys) override {}
-
-    Status PreLoad(const std::vector<BlockId>& keys) override { return Status::Unsupported(); }
-    void PostLoad(const std::vector<BlockId>& keys, bool success) override {}
-    std::vector<BlockId> PreDump(const std::vector<BlockId>& keys) override { return {}; }
-    void PostDump(const std::vector<BlockId>& keys, bool success) override {}
+    Status PreLoad(const std::vector<BlockId>& keys) override;
+    void PostLoad(const std::vector<BlockId>& keys, bool success) override;
+    std::vector<BlockId> PreDump(const std::vector<BlockId>& keys) override;
+    void PostDump(const std::vector<BlockId>& keys, bool success) override;
 
     Status Load(std::uint64_t jobId, std::vector<BlockId> keys, std::vector<BlockPayload> payloads,
-                JobResource resource) override
-    {
-        return Status::Unsupported();
-    }
+                JobResource resource) override;
     Status Dump(std::uint64_t jobId, std::vector<BlockId> keys, std::vector<BlockPayload> payloads,
-                JobResource resource) override
-    {
-        return Status::Unsupported();
-    }
-    std::vector<std::pair<std::size_t, bool>> GetFinished() override { return {}; }
-    Status Wait(std::size_t jobId) override { return Status::Unsupported(); }
+                JobResource resource) override;
+    std::vector<std::pair<std::size_t, bool>> GetFinished() override;
+    Status Wait(std::size_t jobId) override;
+
+private:
+    Status MakeProber();
+    Status MakeToucher();
+    Status MakeFinalizer();
+    Status MakeReactor();
+
+    PosixConfig cfg_;
+    std::unique_ptr<PosixFs> fs_;
+    std::unique_ptr<PosixProber> prober_;
+    std::unique_ptr<PosixToucher> toucher_;
+    std::unique_ptr<PosixFinalizer> finalizer_;
+    std::unique_ptr<PosixReactor> reactor_;
 };
 
 }  // namespace UC::Store
