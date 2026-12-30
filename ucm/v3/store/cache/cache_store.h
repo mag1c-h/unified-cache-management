@@ -43,6 +43,18 @@ public:
     {
         return std::vector<std::uint8_t>(keys.size(), 0);
     }
+    std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>> LookupThrough(
+        const std::vector<BlockId>& keys) override
+    {
+        return {std::vector<std::uint8_t>(keys.size(), 0),
+                std::vector<std::uint8_t>(keys.size(), 0)};
+    }
+    std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>> LookupThroughOnPrefix(
+        const std::vector<BlockId>& keys) override
+    {
+        return {std::vector<std::uint8_t>(keys.size(), 0),
+                std::vector<std::uint8_t>(keys.size(), 0)};
+    }
     void Touch(const std::vector<BlockId>& keys) override {}
 
     Status PreLoad(const std::vector<BlockId>& keys) override { return Status::Unsupported(); }

@@ -35,6 +35,33 @@ public:
     virtual ~Tierable() = default;
 
     // -------------------------------------------------------------------------------
+    // query plane
+    // -------------------------------------------------------------------------------
+
+    /**
+     * @brief Checks the specified keys against this tier and the one below.
+     * @param keys The keys to check for existence.
+     * @return A pair of vectors of uint8_t(1/0) values: the first marks the
+     *         hits of this tier; the second marks the misses of this tier
+     *         that hit in the lower one. Every marked key is directly
+     *         readable, and the second mask's are also prefetchable into
+     *         this tier.
+     */
+    virtual std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>> LookupThrough(
+        const std::vector<BlockId>& keys) = 0;
+
+    /**
+     * @brief Checks readable hits in order through both tiers.
+     * @param keys The keys to check for hits.
+     * @return A pair of vectors of uint8_t(1/0) values: the same two masks
+     *         as LookupThrough, truncated to the leading run of directly
+     *         readable hits -- the first key neither tier holds and
+     *         everything after it is 0 in both.
+     */
+    virtual std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>> LookupThroughOnPrefix(
+        const std::vector<BlockId>& keys) = 0;
+
+    // -------------------------------------------------------------------------------
     // window plane
     // -------------------------------------------------------------------------------
 
