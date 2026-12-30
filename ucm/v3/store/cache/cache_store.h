@@ -44,10 +44,6 @@ public:
     {
         return {-1, false};
     }
-    std::pair<std::int64_t, bool> LookupOnReverse(const std::vector<BlockId>& keys) override
-    {
-        return {-1, false};
-    }
     void Touch(const std::vector<BlockId>& keys) override {}
 
     Status PreLoad(const std::vector<BlockId>& keys) override { return Status::Unsupported(); }

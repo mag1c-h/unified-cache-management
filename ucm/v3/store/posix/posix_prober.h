@@ -81,14 +81,6 @@ public:
      * @return The largest index of the run, -1 when nothing hits.
      */
     std::int64_t ProbeOnPrefix(const std::vector<BlockId>& blockIds);
-    /**
-     * @brief Reports the deepest hit, walking back to front and stopping
-     *        at the first one.
-     *
-     * @return The largest index among all hit blocks, -1 when nothing
-     *         hits.
-     */
-    std::int64_t ProbeOnReverse(const std::vector<BlockId>& blockIds);
 
 private:
     PosixBlockOps& ops_;

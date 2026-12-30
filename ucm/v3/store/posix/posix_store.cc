@@ -104,11 +104,6 @@ std::pair<std::int64_t, bool> PosixStore::LookupOnPrefix(const std::vector<Block
     return {prober_->ProbeOnPrefix(blockIds), false};
 }
 
-std::pair<std::int64_t, bool> PosixStore::LookupOnReverse(const std::vector<BlockId>& blockIds)
-{
-    return {prober_->ProbeOnReverse(blockIds), false};
-}
-
 void PosixStore::Touch(const std::vector<BlockId>& blockIds) { toucher_->Touch(blockIds); }
 
 Status PosixStore::PreLoad(const std::vector<BlockId>& keys)

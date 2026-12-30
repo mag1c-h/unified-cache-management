@@ -40,7 +40,6 @@ public:
 
     std::pair<std::vector<std::uint8_t>, bool> Lookup(const std::vector<BlockId>& keys) override;
     std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& keys) override;
-    std::pair<std::int64_t, bool> LookupOnReverse(const std::vector<BlockId>& keys) override;
     void Touch(const std::vector<BlockId>& keys) override;
 
     Status PreLoad(const std::vector<BlockId>& keys) override;

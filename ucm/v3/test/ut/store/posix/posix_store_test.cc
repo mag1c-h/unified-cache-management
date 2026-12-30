@@ -230,21 +230,16 @@ TEST_F(PosixStoreTest, LookupSeesOnlyTheStableForm)
     EXPECT_EQ(after.first, std::vector<std::uint8_t>{1});
 }
 
-TEST_F(PosixStoreTest, PrefixAndReverseLookups)
+TEST_F(PosixStoreTest, PrefixLookupStopsAtTheFirstMiss)
 {
     const std::vector<BlockId> keys = {MakeBlock(3), MakeBlock(4), MakeBlock(5), MakeBlock(6)};
     std::vector<std::byte> payload(kBlock);
     ASSERT_EQ(DumpBlock(keys[0], payload.data()), Status::Ok());
     ASSERT_EQ(DumpBlock(keys[1], payload.data()), Status::Ok());
-    ASSERT_EQ(DumpBlock(keys[3], payload.data()), Status::Ok());
 
     auto prefix = scheduler_.LookupOnPrefix(keys);
     EXPECT_EQ(prefix.first, 1);  // the run stops at the third block
     EXPECT_FALSE(prefix.second);
-
-    auto reverse = scheduler_.LookupOnReverse(keys);
-    EXPECT_EQ(reverse.first, 3);  // no consecutiveness required
-    EXPECT_FALSE(reverse.second);
 }
 
 TEST_F(PosixStoreTest, EmptyLookupInput)
@@ -296,18 +291,6 @@ TEST_F(PosixStoreTest, PrefixRunUnderTheParallelWalk)
     }
     auto full = scheduler_.LookupOnPrefix(keys);
     EXPECT_EQ(full.first, static_cast<std::int64_t>(keys.size()) - 1);
-}
-
-TEST_F(PosixStoreTest, ReverseFindsTheDeepestHit)
-{
-    std::vector<BlockId> keys;
-    for (std::uint64_t seed = 90; seed < 118; ++seed) { keys.push_back(MakeBlock(seed)); }
-    std::vector<std::byte> payload(kBlock);
-    for (const std::size_t index : {std::size_t{3}, std::size_t{11}, std::size_t{19}}) {
-        ASSERT_EQ(DumpBlock(keys[index], payload.data()), Status::Ok());
-    }
-    auto deepest = scheduler_.LookupOnReverse(keys);
-    EXPECT_EQ(deepest.first, 19);
 }
 
 TEST_F(PosixStoreTest, WideLoadDiscoversTheMissingBlock)

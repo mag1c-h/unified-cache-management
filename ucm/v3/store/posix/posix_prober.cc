@@ -103,44 +103,6 @@ FrontOutcome WalkToFront(PosixBlockOps& ops, PosixExecutor& executor,
                         true};
 }
 
-/*
- * The outcome of one back-to-front walk: the position of the deepest hit
- * -- or no verdict at all when the walk did not settle.
- */
-struct BackOutcome {
-    std::size_t firstHit{kNone};
-    bool settled{false};
-};
-
-/* Heap-held: it outlives the caller that abandons the walk while its
- * lanes run it out. */
-struct BackState {
-    std::atomic<std::size_t> firstHit{kNone};
-};
-
-/*
- * Walks the stable existence of the blocks back to front, executor-wide,
- * stopping at the first hit: everything deeper than it was already probed
- * and missed, so that hit is the largest hit index by definition.
- */
-BackOutcome WalkToBack(PosixBlockOps& ops, PosixExecutor& executor,
-                       const std::vector<BlockId>& blockIds)
-{
-    const std::size_t count = blockIds.size();
-    const auto ids = std::make_shared<std::vector<BlockId>>(blockIds);
-    const auto state = std::make_shared<BackState>();
-    const Status walk =
-        executor.ParallelFor(count, [ids, state, ops = &ops, count](std::size_t position) {
-            // Walk order is the position: 0 is the deepest block, count - 1 the first.
-            if (position > state->firstHit.load(std::memory_order_relaxed)) { return; }
-            // A hit ends everything shallower; a miss walks on.
-            if (ops->Exists((*ids)[count - 1 - position])) { Lower(state->firstHit, position); }
-        });
-    ReportWalkFailure(walk);
-    if (walk.Failure()) { return BackOutcome{}; }
-    return BackOutcome{state->firstHit.load(std::memory_order_relaxed), true};
-}
-
 }  // namespace
 
 PosixProber::PosixProber(PosixBlockOps& ops) noexcept : ops_{ops} {}
@@ -169,13 +131,6 @@ std::int64_t PosixProber::ProbeOnPrefix(const std::vector<BlockId>& blockIds)
                                  ? static_cast<std::int64_t>(blockIds.size()) - 1
                                  : static_cast<std::int64_t>(walked.firstMiss) - 1;
     return run;
-}
-
-std::int64_t PosixProber::ProbeOnReverse(const std::vector<BlockId>& blockIds)
-{
-    BackOutcome walked = WalkToBack(ops_, executor_, blockIds);
-    if (!walked.settled || walked.firstHit == kNone) { return std::int64_t{-1}; }
-    return static_cast<std::int64_t>(blockIds.size() - 1 - walked.firstHit);
 }
 
 }  // namespace UC::Store

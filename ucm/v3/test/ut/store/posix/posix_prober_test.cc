@@ -120,35 +120,6 @@ TEST_F(PosixProberTest, PrefixRunStopsAtTheFirstMiss)
     EXPECT_EQ(prober_->ProbeOnPrefix(keys), static_cast<std::int64_t>(keys.size()) - 1);
 }
 
-TEST_F(PosixProberTest, ReverseDepthIsTheDeepestHit)
-{
-    // The tail misses, so the walk runs in from the back and stops at the
-    // first hit it meets -- the largest hit index.
-    std::vector<BlockId> keys;
-    for (std::uint64_t seed = 70; seed < 98; ++seed) { keys.push_back(MakeBlock(seed)); }
-    PlaceStable({keys[3], keys[11], keys[19]});
-    EXPECT_EQ(prober_->ProbeOnReverse(keys), 19);
-}
-
-TEST_F(PosixProberTest, ReverseWithNothingHit)
-{
-    std::vector<BlockId> keys;
-    for (std::uint64_t seed = 100; seed < 108; ++seed) { keys.push_back(MakeBlock(seed)); }
-    EXPECT_EQ(prober_->ProbeOnReverse(keys), -1);
-    // The empty batch is the degenerate: no walk runs, nothing hits.
-    EXPECT_EQ(prober_->ProbeOnReverse({}), -1);
-}
-
-TEST_F(PosixProberTest, ReverseWalksToTheFrontForAShallowHit)
-{
-    // The tail misses: the walk runs to the very front, and its answer is
-    // still exact.
-    std::vector<BlockId> keys;
-    for (std::uint64_t seed = 110; seed < 138; ++seed) { keys.push_back(MakeBlock(seed)); }
-    PlaceStable({keys[0], keys[5]});
-    EXPECT_EQ(prober_->ProbeOnReverse(keys), 5);
-}
-
 TEST_F(PosixProberTest, SerialWidthWalksOnTheSingleWorker)
 {
     // A width of 1 runs on a single resident worker: the caller only
@@ -164,7 +135,6 @@ TEST_F(PosixProberTest, SerialWidthWalksOnTheSingleWorker)
     EXPECT_EQ(all[7], 1);
     EXPECT_EQ(all[19], 1);
     EXPECT_EQ(all[1], 0);
-    EXPECT_EQ(serial.ProbeOnReverse(keys), 19);
 }
 
 TEST_F(PosixProberTest, ConcurrentWalksInterleave)
@@ -175,17 +145,17 @@ TEST_F(PosixProberTest, ConcurrentWalksInterleave)
     std::vector<BlockId> yours;
     for (std::uint64_t seed = 160; seed < 176; ++seed) { mine.push_back(MakeBlock(seed)); }
     for (std::uint64_t seed = 176; seed < 192; ++seed) { yours.push_back(MakeBlock(seed)); }
-    PlaceStable({mine[3], yours[5]});
+    PlaceStable({mine[3], yours[0], yours[1]});
     std::vector<std::uint8_t> mineHits;
     std::thread first([&] { mineHits = prober_->ProbeAll(mine); });
-    std::int64_t yoursDepth = -2;
-    std::thread second([&] { yoursDepth = prober_->ProbeOnReverse(yours); });
+    std::int64_t yoursRun = -2;
+    std::thread second([&] { yoursRun = prober_->ProbeOnPrefix(yours); });
     first.join();
     second.join();
     ASSERT_EQ(mineHits.size(), mine.size());
     EXPECT_EQ(mineHits[3], 1);
     EXPECT_EQ(mineHits[4], 0);
-    EXPECT_EQ(yoursDepth, 5);
+    EXPECT_EQ(yoursRun, 1);  // the run stops at yours' second miss
 }
 
 TEST_F(PosixProberTest, TimeoutDegradesAllToMiss)
@@ -224,19 +194,6 @@ TEST_F(PosixProberTest, TimeoutPrefixReportsNothingVerified)
     std::vector<BlockId> keys;
     for (std::uint64_t seed = 310; seed < 316; ++seed) { keys.push_back(MakeBlock(seed)); }
     EXPECT_EQ(prober.ProbeOnPrefix(keys), std::int64_t{-1});
-    gate.Open();
-    gate.AwaitPassed(2);
-}
-
-TEST_F(PosixProberTest, TimeoutReverseReportsNothingVerified)
-{
-    // The deepest hit exists but the walk never settled: nothing verified.
-    OpsGate gate;
-    PosixProber prober(gate);
-    ASSERT_EQ(prober.Setup(2, 100), Status::Ok());
-    std::vector<BlockId> keys;
-    for (std::uint64_t seed = 320; seed < 326; ++seed) { keys.push_back(MakeBlock(seed)); }
-    EXPECT_EQ(prober.ProbeOnReverse(keys), std::int64_t{-1});
     gate.Open();
     gate.AwaitPassed(2);
 }

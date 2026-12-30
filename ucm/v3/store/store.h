@@ -88,16 +88,6 @@ public:
     virtual std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& keys) = 0;
 
     /**
-     * @brief Finds the deepest hit in the given keys.
-     * @param keys The keys to check for hits.
-     * @return A pair:
-     *       - An int64_t indicating the largest index among the hits, with no consecutive
-     *         requirement, -1 if none.
-     *       - A boolean indicating whether the blocks need to be prefetched.
-     */
-    virtual std::pair<std::int64_t, bool> LookupOnReverse(const std::vector<BlockId>& keys) = 0;
-
-    /**
      * @brief Refreshes the recency of the specified keys.
      * @param keys The keys to refresh.
      */
