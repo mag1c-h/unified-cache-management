@@ -39,9 +39,9 @@ public:
     {
         return std::vector<std::uint8_t>(keys.size(), 0);
     }
-    std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& keys) override
+    std::vector<std::uint8_t> LookupOnPrefix(const std::vector<BlockId>& keys) override
     {
-        return {-1, false};
+        return std::vector<std::uint8_t>(keys.size(), 0);
     }
     void Touch(const std::vector<BlockId>& keys) override {}
 

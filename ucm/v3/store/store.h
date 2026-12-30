@@ -79,11 +79,10 @@ public:
     /**
      * @brief Checks block hits in order.
      * @param keys The keys to check for hits.
-     * @return A pair:
-     *       - An int64_t indicating the largest index of consecutive hits, -1 if none.
-     *       - A boolean indicating whether the blocks need to be prefetched.
+     * @return A vector of uint8_t(1/0) values marking the leading run of
+     *         consecutive hits; the first miss and everything after it is 0.
      */
-    virtual std::pair<std::int64_t, bool> LookupOnPrefix(const std::vector<BlockId>& keys) = 0;
+    virtual std::vector<std::uint8_t> LookupOnPrefix(const std::vector<BlockId>& keys) = 0;
 
     /**
      * @brief Refreshes the recency of the specified keys.

@@ -22,6 +22,7 @@
  * SOFTWARE.
  * */
 #include "posix_store.h"
+#include <algorithm>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -99,9 +100,12 @@ std::vector<std::uint8_t> PosixStore::Lookup(const std::vector<BlockId>& blockId
     return prober_->ProbeAll(blockIds);
 }
 
-std::pair<std::int64_t, bool> PosixStore::LookupOnPrefix(const std::vector<BlockId>& blockIds)
+std::vector<std::uint8_t> PosixStore::LookupOnPrefix(const std::vector<BlockId>& blockIds)
 {
-    return {prober_->ProbeOnPrefix(blockIds), false};
+    const std::int64_t run = prober_->ProbeOnPrefix(blockIds);
+    std::vector<std::uint8_t> hits(blockIds.size(), 0);
+    if (run >= 0) { std::fill_n(hits.begin(), static_cast<std::size_t>(run) + 1, 1); }
+    return hits;
 }
 
 void PosixStore::Touch(const std::vector<BlockId>& blockIds) { toucher_->Touch(blockIds); }

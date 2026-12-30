@@ -237,8 +237,7 @@ TEST_F(PosixStoreTest, PrefixLookupStopsAtTheFirstMiss)
     ASSERT_EQ(DumpBlock(keys[1], payload.data()), Status::Ok());
 
     auto prefix = scheduler_.LookupOnPrefix(keys);
-    EXPECT_EQ(prefix.first, 1);  // the run stops at the third block
-    EXPECT_FALSE(prefix.second);
+    EXPECT_EQ(prefix, (std::vector<std::uint8_t>{1, 1, 0, 0}));  // the run stops at the third block
 }
 
 TEST_F(PosixStoreTest, EmptyLookupInput)
@@ -246,7 +245,7 @@ TEST_F(PosixStoreTest, EmptyLookupInput)
     auto empty = scheduler_.Lookup({});
     EXPECT_TRUE(empty.empty());
     auto prefix = scheduler_.LookupOnPrefix({});
-    EXPECT_EQ(prefix.first, -1);
+    EXPECT_TRUE(prefix.empty());
 }
 
 TEST_F(PosixStoreTest, LookupMixedHitsAndMissesInParallel)
@@ -273,21 +272,23 @@ TEST_F(PosixStoreTest, PrefixRunUnderTheParallelWalk)
     // Nothing dumped yet: the run ends before it starts, and the walk
     // abandons the rest of the batch at the first miss.
     auto cold = scheduler_.LookupOnPrefix(keys);
-    EXPECT_EQ(cold.first, -1);
+    EXPECT_EQ(cold, std::vector<std::uint8_t>(keys.size(), 0));
 
     // The first ten only: the run stops at the first miss.
     for (std::size_t index = 0; index < 10; ++index) {
         ASSERT_EQ(DumpBlock(keys[index], payload.data()), Status::Ok());
     }
+    std::vector<std::uint8_t> partialExpected(keys.size(), 0);
+    for (std::size_t index = 0; index < 10; ++index) { partialExpected[index] = 1; }
     auto partial = scheduler_.LookupOnPrefix(keys);
-    EXPECT_EQ(partial.first, 9);
+    EXPECT_EQ(partial, partialExpected);
 
     // Everything present: the run spans the whole batch.
     for (std::size_t index = 10; index < keys.size(); ++index) {
         ASSERT_EQ(DumpBlock(keys[index], payload.data()), Status::Ok());
     }
     auto full = scheduler_.LookupOnPrefix(keys);
-    EXPECT_EQ(full.first, static_cast<std::int64_t>(keys.size()) - 1);
+    EXPECT_EQ(full, std::vector<std::uint8_t>(keys.size(), 1));
 }
 
 TEST_F(PosixStoreTest, WideLoadDiscoversTheMissingBlock)
