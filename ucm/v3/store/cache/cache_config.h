@@ -43,6 +43,7 @@ struct CacheConfig {
     int32_t deviceId;            /* ID of the device this process is affined to. */
     std::size_t blockSize;       /* Size of a fixed-length block, in bytes. */
     std::size_t globalOffset{0}; /* Global offset of the blocks in the shared pool. */
+    bool separateDeployment;     /* Whether the LLM engine is deployed separately. */
 
     /** Cache-specific configuration */
     std::size_t blockNumber;                /* Total number of blocks in the shared cache. */
@@ -70,6 +71,7 @@ struct CacheConfig {
         cfg.deviceId = static_cast<int32_t>(deviceId);
         dict.Get("block_size", cfg.blockSize, Dict::Positive);
         dict.Get("global_offset", cfg.globalOffset, Dict::Optional, Dict::NonNegative);
+        dict.Get("separate_deployment", cfg.separateDeployment);
 
         dict.Get("cache_block_number", cfg.blockNumber, Dict::Positive);
         dict.Get("cache_replacement_policy", cfg.replacementPolicy, Dict::Optional, Dict::NonEmpty);

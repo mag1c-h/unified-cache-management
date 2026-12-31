@@ -49,6 +49,7 @@ Dict MakeDict(const std::string& omitted = {})
     if (omitted != "device_id") { dict.Set("device_id", std::int64_t{3}); }
     if (omitted != "block_size") { dict.Set("block_size", kMb); }
     if (omitted != "global_offset") { dict.Set("global_offset", std::int64_t{0}); }
+    if (omitted != "separate_deployment") { dict.Set("separate_deployment", true); }
     if (omitted != "cache_block_number") { dict.Set("cache_block_number", std::int64_t{2048}); }
     if (omitted != "cache_replacement_policy") {
         dict.Set("cache_replacement_policy", std::string("lru"));
@@ -78,6 +79,7 @@ Dict MakeRequiredOnlyDict()
     dict.Set("worker_index", std::int64_t{0});
     dict.Set("device_id", std::int64_t{0});
     dict.Set("block_size", kMb);
+    dict.Set("separate_deployment", false);
     dict.Set("cache_block_number", std::int64_t{2048});
     return dict;
 }
@@ -93,6 +95,7 @@ TEST(CacheConfigTest, FromAcceptsFullConfig)
     EXPECT_EQ(cfg.deviceId, 3);
     EXPECT_EQ(cfg.blockSize, std::size_t{kMb});
     EXPECT_EQ(cfg.globalOffset, std::size_t{0});
+    EXPECT_TRUE(cfg.separateDeployment);
     EXPECT_EQ(cfg.blockNumber, std::size_t{2048});
     EXPECT_EQ(cfg.replacementPolicy, "lru");
     EXPECT_TRUE(cfg.forceHugePage);
@@ -133,6 +136,7 @@ TEST(CacheConfigTest, FromAppliesDefaultsWhenOptionalKeysAbsent)
     ASSERT_TRUE(res.HasValue());
     const auto& cfg = res.Value();
     EXPECT_EQ(cfg.globalOffset, std::size_t{0});
+    EXPECT_FALSE(cfg.separateDeployment);
     EXPECT_EQ(cfg.replacementPolicy, "clock");
     EXPECT_FALSE(cfg.forceHugePage);
     EXPECT_TRUE(cfg.dmaEngine.empty());
@@ -146,7 +150,7 @@ TEST(CacheConfigTest, FromAppliesDefaultsWhenOptionalKeysAbsent)
 TEST(CacheConfigTest, FromRejectsMissingRequiredKeys)
 {
     for (const auto* key : {"unique_id", "llm_role", "worker_number", "worker_index", "device_id",
-                            "block_size", "cache_block_number"}) {
+                            "block_size", "separate_deployment", "cache_block_number"}) {
         auto res = CacheConfig::From(MakeDict(key));
         ASSERT_FALSE(res.HasValue()) << key;
         EXPECT_EQ(res.Error(), Status::NotFound()) << key;
@@ -219,6 +223,27 @@ TEST(CacheConfigTest, FromReadsTheGlobalOffset)
     /* A value of the wrong type is refused. */
     dict.Set("global_offset", std::string("1024"));
     EXPECT_FALSE(CacheConfig::From(dict).HasValue());
+}
+
+TEST(CacheConfigTest, FromReadsSeparateDeployment)
+{
+    /* Both flag values read as is. */
+    Dict dict = MakeDict();
+    dict.Set("separate_deployment", false);
+    auto off = CacheConfig::From(dict);
+    ASSERT_TRUE(off.HasValue());
+    EXPECT_FALSE(off.Value().separateDeployment);
+
+    dict.Set("separate_deployment", true);
+    auto on = CacheConfig::From(dict);
+    ASSERT_TRUE(on.HasValue());
+    EXPECT_TRUE(on.Value().separateDeployment);
+
+    /* A value of the wrong type is refused. */
+    dict.Set("separate_deployment", std::int64_t{1});
+    auto res = CacheConfig::From(dict);
+    ASSERT_FALSE(res.HasValue());
+    EXPECT_EQ(res.Error(), Status::InvalidParam());
 }
 
 TEST(CacheConfigTest, FromRejectsDeviceIdOutOfInt32Range)
