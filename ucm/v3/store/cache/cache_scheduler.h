@@ -23,7 +23,9 @@
  * */
 #pragma once
 
+#include <chrono>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <unordered_map>
 #include <utility>
@@ -44,23 +46,32 @@ public:
         const std::vector<BlockId>& keys);
     void Touch(const std::vector<BlockId>& keys);
 
+    Expected<JobPlan> PreLoadGrant(const std::vector<BlockId>& keys);
+    void PostLoad(const std::vector<BlockId>& keys, bool success);
+
 private:
     struct Slot {
-        std::uint32_t refCount{0};
+        BlockId key{};
         std::uint8_t state{0};
     };
 
     void PushFree(std::uint32_t slot);
     bool PopFree(std::uint32_t& slot);
+    bool PopQuarantine(std::uint32_t& slot);
     std::optional<Slot> GetSlot(const BlockId& key) const;
+    Expected<std::uint32_t> ReserveOne(const BlockId& key, std::uint8_t state);
+    bool PostOneLoad(const BlockId& key, bool success, bool poison);
+    void RevertLoad(const std::vector<BlockId>& keys);
 
     CacheConfig config_;
     std::unique_ptr<ReplacementPolicy> policy_;
     std::unordered_map<BlockId, std::uint32_t> blockToSlot_;
     std::vector<Slot> slots_;
+    std::unordered_map<std::uint32_t, std::uint32_t> pins_;
     std::vector<std::uint32_t> freeSlots_;
     std::uint32_t freeHead_{0};
     std::uint32_t freeTail_{0};
+    std::deque<std::pair<std::uint32_t, std::chrono::steady_clock::time_point>> quarantine_;
 };
 
 }  // namespace UC::Store

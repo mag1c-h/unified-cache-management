@@ -48,7 +48,7 @@ static_assert(sizeof(GrantInner) == sizeof(Grant), "GrantInner must be the same 
 
 }  // namespace Details
 
-Grant EncodeGrant(std::uint32_t slot, bool ready, bool claim)
+inline Grant EncodeGrant(std::uint32_t slot, bool ready, bool claim)
 {
     using namespace Details;
     GrantInner inner;
@@ -60,7 +60,7 @@ Grant EncodeGrant(std::uint32_t slot, bool ready, bool claim)
     return grant;
 }
 
-void DecodeGrant(const Grant& grant, std::uint32_t& slot, bool& ready, bool& claim)
+inline void DecodeGrant(const Grant& grant, std::uint32_t& slot, bool& ready, bool& claim)
 {
     using namespace Details;
     GrantInner inner;

@@ -22,6 +22,8 @@
  * SOFTWARE.
  * */
 #include "cache_scheduler.h"
+#include <chrono>
+#include "cache_codec.h"
 #include "logger.h"
 #include "policy/replacement_policy_registry.h"
 
@@ -29,10 +31,13 @@ namespace UC::Store {
 
 namespace {
 
-enum class SlotState : std::uint8_t { Missing, LoadReserved, DumpReserved, Ready };
+constexpr std::uint8_t kSlotStateMissing = 0;
+constexpr std::uint8_t kSlotStateLoadReserved = 1;
+constexpr std::uint8_t kSlotStateDumpReserved = 2;
+constexpr std::uint8_t kSlotStateReady = 3;
 
-#define SlotReady(slot) ((slot) && (slot)->state == static_cast<std::uint8_t>(SlotState::Ready))
-#define SlotPresent(slot) ((slot) && (slot)->state != static_cast<std::uint8_t>(SlotState::Missing))
+#define SlotReady(slot) ((slot) && (slot)->state == kSlotStateReady)
+#define SlotPresent(slot) ((slot) && (slot)->state != kSlotStateMissing)
 
 }  // namespace
 
@@ -50,7 +55,7 @@ Status CacheScheduler::Setup(const CacheConfig& config)
     }
     policy_ = std::unique_ptr<ReplacementPolicy>(std::move(policy.Value()));
     slots_.resize(config.blockNumber);
-    for (auto& slot : slots_) { slot.state = static_cast<std::uint8_t>(SlotState::Missing); }
+    for (auto& slot : slots_) { slot.state = kSlotStateMissing; }
     freeSlots_.resize(config.blockNumber + 1);  // +1 to avoid modulo wraparound
     for (std::uint32_t i = 0; i < config.blockNumber; ++i) { PushFree(i); }
     config_ = std::move(config);
@@ -154,16 +159,78 @@ void CacheScheduler::Touch(const std::vector<BlockId>& keys)
     for (const auto& key : keys) {
         auto slot = blockToSlot_.find(key);
         if (slot == blockToSlot_.end()) { continue; }
-        if (slots_[slot->second].state == static_cast<std::uint8_t>(SlotState::Ready)) {
-            policy_->OnTouched(slot->second);
-        }
+        if (slots_[slot->second].state == kSlotStateReady) { policy_->OnTouched(slot->second); }
     }
     if (config_.lower) { config_.lower->Touch(keys); }
 }
 
+Expected<JobPlan> CacheScheduler::PreLoadGrant(const std::vector<BlockId>& keys)
+{
+    JobPlan plan;
+    plan.keys.reserve(keys.size());
+    plan.grants.reserve(keys.size());
+    std::vector<BlockId> miss;
+    for (const auto& key : keys) {
+        auto slot = blockToSlot_.find(key);
+        if (slot == blockToSlot_.end()) {
+            if (!config_.lower) {
+                UC_ERROR("Block {} not found in cache.", key.ToString());
+                RevertLoad(plan.keys);
+                return Status::Retry("block {} not found in cache", key.ToString());
+            }
+            auto newSlot = ReserveOne(key, kSlotStateLoadReserved);
+            if (!newSlot) {
+                UC_ERROR("Failed to reserve slot for block {}: {}.", key.ToString(),
+                         newSlot.Error().ToString());
+                RevertLoad(plan.keys);
+                return Status::Retry("failed to reserve slot for block {}: {}", key.ToString(),
+                                     newSlot.Error().ToString());
+            }
+            miss.push_back(key);
+            plan.keys.push_back(key);
+            plan.grants.push_back(CacheCodec::EncodeGrant(newSlot.Value(), false, true));
+            continue;
+        }
+        if (slots_[slot->second].state == kSlotStateReady) {
+            ++pins_[slot->second];
+            plan.keys.push_back(key);
+            plan.grants.push_back(CacheCodec::EncodeGrant(slot->second, true, false));
+            continue;
+        }
+        if (slots_[slot->second].state == kSlotStateLoadReserved) {
+            ++pins_[slot->second];
+            plan.keys.push_back(key);
+            plan.grants.push_back(CacheCodec::EncodeGrant(slot->second, false, false));
+            continue;
+        }
+        UC_ERROR("Unexpected state for block {}: {}.", key.ToString(), slots_[slot->second].state);
+        RevertLoad(plan.keys);
+        return Status::Retry("block {} is in an unexpected state {}", key.ToString(),
+                             slots_[slot->second].state);
+    }
+    if (miss.empty()) { return plan; }
+    if (auto s = config_.lower->PreLoad(miss); s.Failure()) {
+        UC_ERROR("Lower store failed: {}.", s.ToString());
+        RevertLoad(plan.keys);
+        return Status::Retry("lower store failed: {}", s.ToString());
+    }
+    return plan;
+}
+
+void CacheScheduler::PostLoad(const std::vector<BlockId>& keys, bool success)
+{
+    std::vector<BlockId> concluded;
+    concluded.reserve(keys.size());
+    for (const auto& key : keys) {
+        if (PostOneLoad(key, success, true)) { concluded.push_back(key); }
+    }
+    if (!concluded.empty() && config_.lower) { config_.lower->PostLoad(concluded, success); }
+}
+
 void CacheScheduler::PushFree(std::uint32_t slot)
 {
-    if (freeHead_ == freeTail_) { return; }  // queue is full
+    // The ring holds at most blockNumber entries in blockNumber + 1 cells, so
+    // the tail can never wrap onto the head: the push needs no fullness guard.
     freeSlots_[freeTail_] = slot;
     freeTail_ = (freeTail_ + 1) % freeSlots_.size();
 }
@@ -176,11 +243,91 @@ bool CacheScheduler::PopFree(std::uint32_t& slot)
     return true;
 }
 
+// One shared duration keeps the deque in deadline order: the front is the earliest.
+bool CacheScheduler::PopQuarantine(std::uint32_t& slot)
+{
+    if (quarantine_.empty()) { return false; }
+    if (std::chrono::steady_clock::now() < quarantine_.front().second) { return false; }
+    slot = quarantine_.front().first;
+    quarantine_.pop_front();
+    return true;
+}
+
 std::optional<CacheScheduler::Slot> CacheScheduler::GetSlot(const BlockId& key) const
 {
     auto it = blockToSlot_.find(key);
     if (it == blockToSlot_.end()) { return std::nullopt; }
     return slots_[it->second];
+}
+
+Expected<std::uint32_t> CacheScheduler::ReserveOne(const BlockId& key, std::uint8_t state)
+{
+    std::uint32_t slot = 0;
+    // A free slot first, an expired withheld one next, a published victim last.
+    if (!PopFree(slot) && !PopQuarantine(slot)) {
+        // One published slot is recycled through the replacement policy,
+        // with every open window's pin respected.
+        auto victim = policy_->SelectVictim(PinnedView{pins_});
+        if (!victim) { return victim.Error(); }
+        const std::uint32_t candidate = victim.Value();
+        // The policy's bookkeeping mirrors this scheduler's own calls, so an
+        // answer outside the published set is a diverged plugin, not a stale
+        // view to retry through: there is no one to race with, so it is
+        // surfaced instead of being retried away.
+        if (candidate >= slots_.size() || slots_[candidate].state != kSlotStateReady ||
+            pins_.find(candidate) != pins_.end()) {
+            return Status::Internal(
+                "replacement policy '{}' answered slot {} outside the published set",
+                config_.replacementPolicy, candidate);
+        }
+        blockToSlot_.erase(slots_[candidate].key);
+        policy_->OnReleased(candidate);
+        slot = candidate;
+    }
+    slots_[slot].key = key;
+    slots_[slot].state = state;
+    ++pins_[slot];  // the reservation opens the slot's first window
+    blockToSlot_[key] = slot;
+    return slot;
+}
+
+bool CacheScheduler::PostOneLoad(const BlockId& key, bool success, bool poison)
+{
+    auto slot = blockToSlot_.find(key);
+    if (slot == blockToSlot_.end()) { return false; }
+    const std::uint32_t index = slot->second;
+    auto& entry = slots_[index];
+    auto pin = pins_.find(index);
+    if (pin == pins_.end()) { return false; }  // no window of this key is open
+    if (--pin->second > 0) { return false; }   // later windows still pin the slot
+    pins_.erase(pin);                          // the last window closed: the pin drops with it
+    if (entry.state != kSlotStateLoadReserved) { return false; }  // a read window: pin only
+    // The last window on the reservation closed, so the fill's verdict
+    // settles the slot: published under the policy, or handed back whole.
+    if (success) {
+        entry.state = kSlotStateReady;
+        policy_->OnAdmitted(index);
+    } else {
+        entry.state = kSlotStateMissing;
+        blockToSlot_.erase(slot);
+        // The failed fill's tail may still be landing in the slot: withheld
+        // for one isolation window instead of freed.
+        if (poison && config_.isolationMs > 0) {
+            quarantine_.emplace_back(index, std::chrono::steady_clock::now() +
+                                                std::chrono::milliseconds(config_.isolationMs));
+        } else {
+            PushFree(index);
+        }
+    }
+    return true;
+}
+
+void CacheScheduler::RevertLoad(const std::vector<BlockId>& keys)
+{
+    // Concludes the windows this grant opened with failure: no plan came
+    // back, so the pool must read as if the call never happened. The lower
+    // windows stay untouched -- a failed grant opens none below.
+    for (const auto& key : keys) { (void)PostOneLoad(key, false, false); }  // no fill dispatched
 }
 
 }  // namespace UC::Store
