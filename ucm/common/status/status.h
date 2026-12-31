@@ -40,6 +40,7 @@ namespace UC {
     X(DuplicateKey, -50003)   \
     X(Retry, -50004)          \
     X(NotFound, -50005)       \
+    X(Internal, -50006)       \
     X(Unsupported, -50008)    \
     X(NoSpace, -50009)        \
     X(Timeout, -50010)        \

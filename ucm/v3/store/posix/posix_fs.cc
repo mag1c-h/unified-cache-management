@@ -122,9 +122,9 @@ Status VerifyProbe(const std::string& path, bool ioDirect, std::size_t size,
 Status ProbeSameRoots(const std::vector<std::string>& paths, bool ioDirect)
 {
     const auto payload = MakeAlignedPayload(kProbeSize, kProbeAlignment, true);
-    if (!payload) { return Status::General("allocate probe payload failed"); }
+    if (!payload) { return Status::OutOfMemory("allocate probe payload failed"); }
     const auto buffer = MakeAlignedPayload(kProbeSize, kProbeAlignment, false);
-    if (!buffer) { return Status::General("allocate probe buffer failed"); }
+    if (!buffer) { return Status::OutOfMemory("allocate probe buffer failed"); }
     auto firstPath = paths.front();
     auto s = WriteProbe(firstPath, ioDirect, kProbeSize, payload);
     if (s.Failure()) { return s; }
