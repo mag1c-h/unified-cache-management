@@ -65,7 +65,7 @@ Dict ConfigOf(const std::string& root, const char* role, const char* engine = "p
     dict.Set("worker_number", static_cast<std::int64_t>(1));
     dict.Set("device_id", static_cast<std::int64_t>(0));
     dict.Set("worker_index", static_cast<std::int64_t>(0));
-    dict.Set("block_size", static_cast<std::int64_t>(kBlock));
+    dict.Set("global_block_size", static_cast<std::int64_t>(kBlock));
     dict.Set("storage_backends", std::vector<std::string>{root});
     dict.Set("data_dir_shard_bytes", static_cast<std::int64_t>(1));
     if (engine != nullptr) { dict.Set("posix_io_engine", engine); }

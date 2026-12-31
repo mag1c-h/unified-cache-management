@@ -74,7 +74,7 @@ struct PosixConfig {
         cfg.deviceId = static_cast<std::int32_t>(deviceId);
 
         dict.Get("worker_index", cfg.workerIndex, Dict::NonNegative);
-        dict.Get("block_size", cfg.blockSize, Dict::Positive);
+        dict.Get("global_block_size", cfg.blockSize, Dict::Positive);
 
         dict.Get("storage_backends", cfg.rootPaths, Dict::NonEmpty, Dict::NonAnyEmpty);
 
