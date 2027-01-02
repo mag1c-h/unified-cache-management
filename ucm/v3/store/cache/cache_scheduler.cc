@@ -188,19 +188,22 @@ Expected<JobPlan> CacheScheduler::PreLoadGrant(const std::vector<BlockId>& keys)
             }
             miss.push_back(key);
             plan.keys.push_back(key);
-            plan.grants.push_back(CacheCodec::EncodeGrant(newSlot.Value(), false, true));
+            plan.grants.push_back(CacheCodec::EncodeGrant(newSlot.Value(), false, true,
+                                                          slots_[newSlot.Value()].version));
             continue;
         }
         if (slots_[slot->second].state == kSlotStateReady) {
             ++pins_[slot->second];
             plan.keys.push_back(key);
-            plan.grants.push_back(CacheCodec::EncodeGrant(slot->second, true, false));
+            plan.grants.push_back(
+                CacheCodec::EncodeGrant(slot->second, true, false, slots_[slot->second].version));
             continue;
         }
         if (slots_[slot->second].state == kSlotStateLoadReserved) {
             ++pins_[slot->second];
             plan.keys.push_back(key);
-            plan.grants.push_back(CacheCodec::EncodeGrant(slot->second, false, false));
+            plan.grants.push_back(
+                CacheCodec::EncodeGrant(slot->second, false, false, slots_[slot->second].version));
             continue;
         }
         UC_ERROR("Unexpected state for block {}: {}.", key.ToString(), slots_[slot->second].state);
@@ -286,6 +289,7 @@ Expected<std::uint32_t> CacheScheduler::ReserveOne(const BlockId& key, std::uint
     }
     slots_[slot].key = key;
     slots_[slot].state = state;
+    ++slots_[slot].version;
     ++pins_[slot];  // the reservation opens the slot's first window
     blockToSlot_[key] = slot;
     return slot;

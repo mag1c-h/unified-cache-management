@@ -41,31 +41,35 @@ constexpr std::uint32_t kGrantFlagClaim = 0x40000000;
 struct GrantInner {
     std::uint32_t slot{0};
     std::uint32_t flags{0};
-    std::array<std::byte, 8> reserved{};
+    std::uint8_t version{0};
+    std::array<std::byte, 7> reserved{};
 };
 #pragma pack(pop)
 static_assert(sizeof(GrantInner) == sizeof(Grant), "GrantInner must be the same size as Grant");
 
 }  // namespace Details
 
-inline Grant EncodeGrant(std::uint32_t slot, bool ready, bool claim)
+inline Grant EncodeGrant(std::uint32_t slot, bool ready, bool claim, std::uint8_t version)
 {
     using namespace Details;
     GrantInner inner;
     inner.slot = slot;
     if (ready) { inner.flags |= kGrantFlagReady; }
     if (claim) { inner.flags |= kGrantFlagClaim; }
+    inner.version = version;
     Grant grant;
     std::memcpy(grant.bytes.data(), &inner, sizeof(inner));
     return grant;
 }
 
-inline void DecodeGrant(const Grant& grant, std::uint32_t& slot, bool& ready, bool& claim)
+inline void DecodeGrant(const Grant& grant, std::uint32_t& slot, bool& ready, bool& claim,
+                        std::uint8_t& version)
 {
     using namespace Details;
     GrantInner inner;
     std::memcpy(&inner, grant.bytes.data(), sizeof(inner));
     slot = inner.slot;
+    version = inner.version;
     ready = (inner.flags & kGrantFlagReady) != 0;
     claim = (inner.flags & kGrantFlagClaim) != 0;
 }

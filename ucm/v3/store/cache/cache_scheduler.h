@@ -53,6 +53,7 @@ private:
     struct Slot {
         BlockId key{};
         std::uint8_t state{0};
+        std::uint8_t version{0};
     };
 
     void PushFree(std::uint32_t slot);

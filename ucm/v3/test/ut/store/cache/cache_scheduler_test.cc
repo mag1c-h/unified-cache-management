@@ -104,10 +104,10 @@ protected:
 
     /* Decodes one grant of a plan; asserts it exists first. */
     void DecodeAt(const JobPlan& plan, std::size_t index, std::uint32_t& slot, bool& ready,
-                  bool& claim)
+                  bool& claim, std::uint8_t& version)
     {
         ASSERT_LT(index, plan.grants.size());
-        CacheCodec::DecodeGrant(plan.grants[index], slot, ready, claim);
+        CacheCodec::DecodeGrant(plan.grants[index], slot, ready, claim, version);
     }
 
     RecordingLower lower_;
@@ -129,9 +129,11 @@ TEST_F(CacheSchedulerTest, MissConcludesThroughPublishAndHit)
     std::uint32_t slot = 0;
     bool ready = false;
     bool claim = false;
-    DecodeAt(grant.Value(), 0, slot, ready, claim);
+    std::uint8_t version = 0;
+    DecodeAt(grant.Value(), 0, slot, ready, claim, version);
     EXPECT_FALSE(ready);
     EXPECT_TRUE(claim);
+    EXPECT_EQ(version, 1);
     EXPECT_EQ(lower_.preLoaded_, std::vector<BlockId>({key}));
     EXPECT_TRUE(lower_.postLoaded_.empty());
 
@@ -143,9 +145,10 @@ TEST_F(CacheSchedulerTest, MissConcludesThroughPublishAndHit)
 
     auto hit = scheduler_.PreLoadGrant({key});
     ASSERT_TRUE(hit.HasValue());
-    DecodeAt(hit.Value(), 0, slot, ready, claim);
+    DecodeAt(hit.Value(), 0, slot, ready, claim, version);
     EXPECT_TRUE(ready);
     EXPECT_FALSE(claim);
+    EXPECT_EQ(version, 1);
     scheduler_.PostLoad({key}, true);
     // The hit window opened nothing below, so closing it concludes nothing.
     EXPECT_EQ(lower_.preLoaded_.size(), std::size_t{1});
@@ -193,9 +196,10 @@ TEST_F(CacheSchedulerTest, JoinerConcludesOnTheLastWindow)
     std::uint32_t joinerSlot = 0;
     bool ready = false;
     bool claim = false;
-    DecodeAt(owner.Value(), 0, ownerSlot, ready, claim);
+    std::uint8_t version = 0;
+    DecodeAt(owner.Value(), 0, ownerSlot, ready, claim, version);
     EXPECT_TRUE(claim);
-    DecodeAt(joiner.Value(), 0, joinerSlot, ready, claim);
+    DecodeAt(joiner.Value(), 0, joinerSlot, ready, claim, version);
     EXPECT_EQ(joinerSlot, ownerSlot);
     EXPECT_FALSE(ready);
     EXPECT_FALSE(claim);
@@ -272,6 +276,12 @@ TEST_F(CacheSchedulerTest, FullPoolRecyclesThePublishedSlot)
 
     auto second = scheduler_.PreLoadGrant({newcomer});
     ASSERT_TRUE(second.HasValue());
+    std::uint32_t slot = 0;
+    bool ready = false;
+    bool claim = false;
+    std::uint8_t version = 0;
+    DecodeAt(second.Value(), 0, slot, ready, claim, version);
+    EXPECT_EQ(version, 2);
     EXPECT_EQ(scheduler_.Lookup({resident}), std::vector<std::uint8_t>{0});
     scheduler_.PostLoad({newcomer}, true);
     EXPECT_EQ(scheduler_.Lookup({newcomer}), std::vector<std::uint8_t>{1});
@@ -333,6 +343,12 @@ TEST_F(CacheSchedulerTest, ExpiredQuarantineIsRecycled)
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     auto recycled = scheduler_.PreLoadGrant({newcomer});
     ASSERT_TRUE(recycled.HasValue());
+    std::uint32_t slot = 0;
+    bool ready = false;
+    bool claim = false;
+    std::uint8_t version = 0;
+    DecodeAt(recycled.Value(), 0, slot, ready, claim, version);
+    EXPECT_EQ(version, 2);
     scheduler_.PostLoad({newcomer}, true);
     EXPECT_EQ(scheduler_.Lookup({newcomer}), std::vector<std::uint8_t>{1});
 }
