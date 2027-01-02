@@ -389,5 +389,171 @@ TEST_F(CacheSchedulerTest, ZeroIsolationFreesImmediately)
     EXPECT_EQ(scheduler_.Lookup({newcomer}), std::vector<std::uint8_t>{1});
 }
 
+/* A dump window reserves with a claim grant, publishes on the successful
+ * conclusion, and absorbs a stray duplicate conclusion. */
+TEST_F(CacheSchedulerTest, ADumpWindowPublishesOnConclusion)
+{
+    SetUpWith(4);
+    const BlockId key = MakeBlock(19);
+
+    auto plan = scheduler_.PreDumpGrant({key});
+    EXPECT_EQ(plan.keys, std::vector<BlockId>({key}));
+    std::uint32_t slot = 0;
+    bool ready = false;
+    bool claim = false;
+    std::uint8_t version = 0;
+    DecodeAt(plan, 0, slot, ready, claim, version);
+    EXPECT_FALSE(ready);
+    EXPECT_TRUE(claim);
+    EXPECT_EQ(version, 1);
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{0});
+
+    scheduler_.PostDump({key}, true);
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{1});
+    // The stray conclusion is absorbed, not applied twice.
+    scheduler_.PostDump({key}, true);
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{1});
+}
+
+/* A failed dump returns its reservation whole: the block reads as
+ * missing and the freed slot serves a retry at once. */
+TEST_F(CacheSchedulerTest, FailedDumpHandsTheSlotBackWhole)
+{
+    SetUpWith(4);
+    const BlockId key = MakeBlock(20);
+
+    auto plan = scheduler_.PreDumpGrant({key});
+    EXPECT_EQ(plan.keys, std::vector<BlockId>({key}));
+    scheduler_.PostDump({key}, false);
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{0});
+
+    auto retry = scheduler_.PreDumpGrant({key});
+    EXPECT_EQ(retry.keys, std::vector<BlockId>({key}));
+    scheduler_.PostDump(retry.keys, true);
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{1});
+}
+
+/* A failed dump withholds its slot like a failed fill: with the free list
+ * empty and nothing evictable, the next grant reads the pool as full. */
+TEST_F(CacheSchedulerTest, FailedDumpWithholdsTheSlotUnderIsolation)
+{
+    SetUpWith(1, 60000);
+    const BlockId failed = MakeBlock(21);
+    const BlockId newcomer = MakeBlock(22);
+
+    auto plan = scheduler_.PreDumpGrant({failed});
+    EXPECT_EQ(plan.keys, std::vector<BlockId>({failed}));
+    scheduler_.PostDump({failed}, false);
+
+    auto retry = scheduler_.PreDumpGrant({newcomer});
+    EXPECT_TRUE(retry.keys.empty());
+    EXPECT_EQ(scheduler_.Lookup({newcomer}), std::vector<std::uint8_t>{0});
+}
+
+/* A published block needs no second dump: the plan comes back empty and
+ * the block stays readable. */
+TEST_F(CacheSchedulerTest, RedumpOfAPublishedBlockIsSkipped)
+{
+    SetUpWith(4);
+    const BlockId key = MakeBlock(23);
+
+    auto first = scheduler_.PreDumpGrant({key});
+    EXPECT_EQ(first.keys, std::vector<BlockId>({key}));
+    scheduler_.PostDump({key}, true);
+
+    auto second = scheduler_.PreDumpGrant({key});
+    EXPECT_TRUE(second.keys.empty());
+    EXPECT_TRUE(second.grants.empty());
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{1});
+}
+
+/* An in-batch duplicate folds into the first reservation and a later
+ * batch joins nothing: one dump window, one conclusion, one publish. */
+TEST_F(CacheSchedulerTest, DumpDeduplicatesWithinAndAcrossBatches)
+{
+    SetUpWith(4);
+    const BlockId key = MakeBlock(24);
+
+    auto plan = scheduler_.PreDumpGrant({key, key});
+    EXPECT_EQ(plan.keys, std::vector<BlockId>({key}));
+    auto concurrent = scheduler_.PreDumpGrant({key});
+    EXPECT_TRUE(concurrent.keys.empty());
+
+    scheduler_.PostDump({key, key}, true);
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{1});
+}
+
+/* A dump accepts what the pool can hold: the first miss recycles the
+ * published victim, the second finds nothing left and is skipped. */
+TEST_F(CacheSchedulerTest, DumpAcceptsWhatThePoolCanHold)
+{
+    SetUpWith(1);
+    const BlockId resident = MakeBlock(25);
+    const BlockId first = MakeBlock(26);
+    const BlockId second = MakeBlock(27);
+
+    auto setup = scheduler_.PreDumpGrant({resident});
+    EXPECT_EQ(setup.keys, std::vector<BlockId>({resident}));
+    scheduler_.PostDump({resident}, true);
+
+    auto plan = scheduler_.PreDumpGrant({first, second});
+    EXPECT_EQ(plan.keys, std::vector<BlockId>({first}));
+    scheduler_.PostDump(plan.keys, true);
+    EXPECT_EQ(scheduler_.Lookup({first}), std::vector<std::uint8_t>{1});
+    EXPECT_EQ(scheduler_.Lookup({resident}), std::vector<std::uint8_t>{0});
+    EXPECT_EQ(scheduler_.Lookup({second}), std::vector<std::uint8_t>{0});
+}
+
+/* A read cannot join an in-flight dump: the load is refused as retriable,
+ * nothing is forwarded below, and the hit lands once the dump concludes. */
+TEST_F(CacheSchedulerTest, ALoadWaitsWhileTheDumpIsInFlight)
+{
+    SetUpWith(4);
+    const BlockId key = MakeBlock(28);
+
+    scheduler_.PreDumpGrant({key});
+
+    auto load = scheduler_.PreLoadGrant({key});
+    ASSERT_FALSE(load.HasValue());
+    EXPECT_EQ(load.Error(), Status::Retry());
+    EXPECT_TRUE(lower_.preLoaded_.empty());
+
+    scheduler_.PostDump({key}, true);
+    auto hit = scheduler_.PreLoadGrant({key});
+    ASSERT_TRUE(hit.HasValue());
+    std::uint32_t slot = 0;
+    bool ready = false;
+    bool claim = false;
+    std::uint8_t version = 0;
+    DecodeAt(hit.Value(), 0, slot, ready, claim, version);
+    EXPECT_TRUE(ready);
+    EXPECT_FALSE(claim);
+    EXPECT_EQ(version, 1);
+    scheduler_.PostLoad({key}, true);
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{1});
+}
+
+/* A mispaired conclusion strands the slot: the wrong Post ate the dump's
+ * window, the right Post can only absorb it, and the strand is logged for
+ * diagnosis instead of crashing or publishing. */
+TEST_F(CacheSchedulerTest, AMispairedConclusionStrandsTheSlotDiagnosably)
+{
+    SetUpWith(4);
+    const BlockId key = MakeBlock(29);
+
+    scheduler_.PreDumpGrant({key});
+    // The pairing discipline breaks: a load's conclusion eats the dump's
+    // only window.
+    scheduler_.PostLoad({key}, true);
+    EXPECT_TRUE(lower_.postLoaded_.empty());
+    // The dump's own conclusion arrives after the fact: it is absorbed,
+    // and the slot stays stranded rather than half-published.
+    scheduler_.PostDump({key}, true);
+    EXPECT_EQ(scheduler_.Lookup({key}), std::vector<std::uint8_t>{0});
+    // The stranded key is still mapped: a fresh dump cannot rescue it.
+    auto again = scheduler_.PreDumpGrant({key});
+    EXPECT_TRUE(again.keys.empty());
+}
+
 }  // namespace
 }  // namespace UC::Store

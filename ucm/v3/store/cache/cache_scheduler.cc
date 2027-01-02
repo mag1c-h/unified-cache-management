@@ -230,6 +230,60 @@ void CacheScheduler::PostLoad(const std::vector<BlockId>& keys, bool success)
     if (!concluded.empty() && config_.lower) { config_.lower->PostLoad(concluded, success); }
 }
 
+JobPlan CacheScheduler::PreDumpGrant(const std::vector<BlockId>& keys)
+{
+    JobPlan plan;
+    plan.keys.reserve(keys.size());
+    plan.grants.reserve(keys.size());
+    for (const auto& key : keys) {
+        auto slot = blockToSlot_.find(key);
+        if (slot != blockToSlot_.end()) { continue; }
+        auto newSlot = ReserveOne(key, kSlotStateDumpReserved);
+        if (!newSlot) {
+            UC_WARN("Failed to reserve slot for block {}: {}.", key.ToString(),
+                    newSlot.Error().ToString());
+            continue;
+        }
+        plan.keys.push_back(key);
+        plan.grants.push_back(
+            CacheCodec::EncodeGrant(newSlot.Value(), false, true, slots_[newSlot.Value()].version));
+    }
+    return plan;
+}
+
+void CacheScheduler::PostDump(const std::vector<BlockId>& keys, bool success)
+{
+    for (const auto& key : keys) {
+        auto slot = blockToSlot_.find(key);
+        if (slot == blockToSlot_.end()) { continue; }
+        const auto index = slot->second;
+        auto& entry = slots_[index];
+        if (entry.state != kSlotStateDumpReserved) { continue; }
+        auto pin = pins_.find(index);
+        if (pin == pins_.end()) {
+            UC_WARN(
+                "Dump window of block {} was closed elsewhere: slot {} is stranded in state {}.",
+                key.ToString(), index, entry.state);
+            continue;
+        }
+        if (--pin->second > 0) { continue; }  // later windows still pin the slot
+        pins_.erase(pin);                     // the last window closed: the pin drops with it
+        if (success) {
+            entry.state = kSlotStateReady;
+            policy_->OnAdmitted(index);
+        } else {
+            entry.state = kSlotStateMissing;
+            blockToSlot_.erase(slot);
+            if (config_.isolationMs > 0) {
+                quarantine_.emplace_back(index, std::chrono::steady_clock::now() +
+                                                    std::chrono::milliseconds(config_.isolationMs));
+            } else {
+                PushFree(index);
+            }
+        }
+    }
+}
+
 void CacheScheduler::PushFree(std::uint32_t slot)
 {
     // The ring holds at most blockNumber entries in blockNumber + 1 cells, so

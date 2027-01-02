@@ -48,6 +48,8 @@ public:
 
     Expected<JobPlan> PreLoadGrant(const std::vector<BlockId>& keys);
     void PostLoad(const std::vector<BlockId>& keys, bool success);
+    JobPlan PreDumpGrant(const std::vector<BlockId>& keys);
+    void PostDump(const std::vector<BlockId>& keys, bool success);
 
 private:
     struct Slot {
